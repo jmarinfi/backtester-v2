@@ -2,6 +2,11 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 
+class PeriodType(str, Enum):
+    DAY = "day"
+    HOR = "hour"
+
+
 class OrderDirection(str, Enum):
     BUY = "buy"
     SELL = "sell"
@@ -18,6 +23,7 @@ class OrderCreate:
     type: OrderType
     direction: OrderDirection
     amount_base: float
+    price: float | None
 
 
 @dataclass
@@ -48,14 +54,3 @@ class Balance:
     total: float
     available: float
     usd_value: float
-
-
-@dataclass
-class Bar:
-    symbol: str
-    timestamp: int
-    open: float
-    high: float
-    low: float
-    close: float
-    volume: float

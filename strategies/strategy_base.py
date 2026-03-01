@@ -1,9 +1,11 @@
 from abc import ABC, abstractmethod
 from typing import Any
 
+import pandas as pd
+
 from broker import BrokerBase
 from engine import EngineBase
-from models import Bar, OrderDirection, Trade
+from models import OrderDirection, Trade
 
 
 class StrategyBase(ABC):
@@ -11,23 +13,26 @@ class StrategyBase(ABC):
         self.broker = broker
         self.engine = engine
 
+    @classmethod
     @abstractmethod
-    def init_strategy(self) -> None: ...
+    def init_strategy(
+        cls, params: dict[str, Any], data: pd.DataFrame
+    ) -> StrategyBase: ...
 
     @abstractmethod
-    async def _generate_indicators(self, bar: Bar) -> Any: ...
+    async def _generate_indicators(self, bar: tuple) -> Any: ...
 
     @abstractmethod
-    def should_long(self, bar: Bar, indicators: Any) -> bool: ...
+    def should_long(self, bar: tuple, indicators: Any) -> bool: ...
 
     @abstractmethod
-    def should_short(self, bar: Bar, indicators: Any) -> bool: ...
+    def should_short(self, bar: tuple, indicators: Any) -> bool: ...
 
     @abstractmethod
-    def should_close_long(self, trade: Trade, bar: Bar, indicators: Any) -> bool: ...
+    def should_close_long(self, trade: Trade, bar: tuple, indicators: Any) -> bool: ...
 
     @abstractmethod
-    def should_close_short(self, trade: Trade, bar: Bar, indicators: Any) -> bool: ...
+    def should_close_short(self, trade: Trade, bar: tuple, indicators: Any) -> bool: ...
 
     @abstractmethod
     async def close_position(self, trade: Trade) -> None: ...
@@ -41,25 +46,44 @@ class StrategyBase(ABC):
     def stop_strategy(self) -> None: ...
 
     async def run_strategy(self) -> None:
-        self.init_strategy()
 
         async for bar in self.engine.get_stream():
-            indicators = await self._generate_indicators(bar)
+            symbol = bar[0]
+            try:
+                current_price = float(bar[5])
+                await self.broker.exchange.set_current_price(symbol, current_price)
+            except Exception as e:
+                print(f"Error al establecer el precio en el exchange: {e}")
+                continue
 
-            for trade in self.broker.opened_trades:
-                if trade.symbol == bar.symbol:
+            try:
+                indicators = await self._generate_indicators(bar)
+            except Exception as e:
+                print(f"Error al generar indicadores: {e}")
+                continue
+
+            for trade in list(self.broker.opened_trades):
+                if trade.symbol == symbol:
                     if trade.direction == OrderDirection.BUY and self.should_close_long(
                         trade, bar, indicators
                     ):
+                        print(f"[{symbol}] Cerrando posición LONG")
                         await self.close_position(trade)
                     elif (
                         trade.direction == OrderDirection.SELL
                         and self.should_close_short(trade, bar, indicators)
                     ):
+                        print(f"[{symbol}] Cerrando posición SHORT")
                         await self.close_position(trade)
 
             if self.should_long(bar, indicators):
-                await self.open_position(bar.symbol, OrderDirection.BUY)
+                print(f"[{symbol}] Abriendo posición LONG")
+                await self.open_position(symbol, OrderDirection.BUY)
 
             if self.should_short(bar, indicators):
-                await self.open_position(bar.symbol, OrderDirection.SELL)
+                print(f"[{symbol}] Abriendo posición SHORT")
+                await self.open_position(symbol, OrderDirection.SELL)
+
+    @classmethod
+    @abstractmethod
+    def optimize(cls, data: pd.DataFrame) -> dict[str, Any]: ...

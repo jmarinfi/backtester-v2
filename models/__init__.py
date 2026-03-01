@@ -1,10 +1,10 @@
 from models.models import (
     Balance,
-    Bar,
     OrderCreate,
     OrderDirection,
     OrderFilled,
     OrderType,
+    PeriodType,
     Trade,
 )
 
@@ -15,5 +15,5 @@ __all__ = [
     "OrderFilled",
     "Trade",
     "Balance",
-    "Bar",
+    "PeriodType",
 ]

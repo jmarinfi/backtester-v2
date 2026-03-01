@@ -1,10 +1,8 @@
 from abc import ABC, abstractmethod
 from collections.abc import AsyncGenerator
 
-from models import Bar
-
 
 class EngineBase(ABC):
     @abstractmethod
-    async def get_stream(self) -> AsyncGenerator[Bar, None]:
+    async def get_stream(self) -> AsyncGenerator[tuple, None]:
         yield NotImplemented
