@@ -1,10 +1,10 @@
-from datetime import timedelta, datetime
-from typing import Any
 import asyncio
+from datetime import datetime, timedelta
+from typing import Any
 
-import pandas as pd
-import optuna
 import nest_asyncio
+import optuna
+import pandas as pd
 
 from models import PeriodType
 from strategies import StrategyBase
@@ -101,11 +101,23 @@ class WalkForwardBase:
         period_type: PeriodType,
         data: pd.DataFrame,
         strategy_class: type[StrategyBase],
+        n_periods_train_range: tuple[int, int, int],
+        n_periods_test_range: tuple[int, int, int],
     ) -> dict[str, Any]:
 
         def objective(trial: optuna.Trial) -> float:
-            n_periods_train = trial.suggest_int("n_periods_train", 10, 30, step=2)
-            n_periods_test = trial.suggest_int("n_periods_test", 10, 30, step=2)
+            n_periods_train = trial.suggest_int(
+                "n_periods_train",
+                n_periods_train_range[0],
+                n_periods_train_range[1],
+                step=n_periods_train_range[2],
+            )
+            n_periods_test = trial.suggest_int(
+                "n_periods_test",
+                n_periods_test_range[0],
+                n_periods_test_range[1],
+                step=n_periods_test_range[2],
+            )
 
             async def run_walk_forward() -> float:
                 wf = cls(
@@ -123,7 +135,7 @@ class WalkForwardBase:
             return asyncio.run(run_walk_forward())
 
         study = optuna.create_study(direction="maximize")
-        study.optimize(objective, n_trials=10)
+        study.optimize(objective, n_trials=30)
 
         logger.info(f"Best params: {study.best_params}")
         logger.info(f"Best value: {study.best_value}")

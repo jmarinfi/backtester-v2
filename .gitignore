@@ -9,7 +9,7 @@ wheels/
 # Virtual environments
 .venv
 
-strategies/strategy_kalman_spread_pairs.py
+# strategies/strategy_kalman_spread_pairs.py
 **.png
 **.csv
 **.log

@@ -1,0 +1,2282 @@
+## User
+
+[@strategy_spread_pairs.py](file:///home/joan/projects/backtester-v2/strategies/strategy_spread_pairs.py) look at the logic of the _generate_indicators method. The spread is calculated by substracting the log of close_b to the log of close_a. I'm trying to figure out when to open long and when to open short on each pair. 
+
+If the zscore is positive and high, is because the close_a (and the log of close_a) is higher than normal, or close_b is lower than normal. If it's the case, then you should open short on pair_a and long in pair_b, expecting that they will return to the mean.
+
+On the contrary, if zscore is highly negative, is because close_a is lower than normal and close_b is higher than normal, then I should open long in pair_a and short in pair_b.
+
+Is this correct?
+
+## Assistant
+
+<thinking>
+The user is asking about the logic of a pairs trading strategy. Let me analyze the `_generate_indicators` method to understand how the spread and zscore are calculated.
+
+From the code:
+```python
+spread = math.log(close_a) - math.log(close_b)
+```
+
+So the spread is defined as: `spread = log(close_a) - log(close_b)`
+
+Then the zscore is calculated as:
+```python
+zscore = (spread - mean) / stdev
+```
+
+Let's think about this step by step:
+
+1. **Spread formula**: `spread = log(close_a) - log(close_b)`
+   - If close_a increases (relative to close_b), spread increases
+   - If close_b increases (relative to close_a), spread decreases
+
+2. **Z-score interpretation**:
+   - A **positive high zscore** means the current spread is higher than the historical mean
+   - This happens when `spread > mean`, which means:
+     - Either `log(close_a) - log(close_b)` is higher than normal
+     - Which means `log(close_a)` is higher than normal relative to `log(close_b)`
+     - Or equivalently, `close_a` is higher than normal relative to `close_b`
+   
+   - So if zscore is positive and high:
+     - `close_a` is relatively expensive (higher than normal)
+     - `close_b` is relatively cheap (lower than normal)
+     - To profit from mean reversion: **short pair_a, long pair_b**
+   
+   - A **negative low zscore** means the current spread is lower than the historical mean
+   - This happens when `spread < mean`, which means:
+     - Either `log(close_a) - log(close_b)` is lower than normal
+     - Which means `log(close_a)` is lower than normal relative to `log(close_b)`
+     - Or equivalently, `close_a` is lower than normal relative to `close_b`
+   
+   - So if zscore is negative and low:
+     - `close_a` is relatively cheap (lower than normal)
+     - `close_b` is relatively expensive (higher than normal)
+     - To profit from mean reversion: **long pair_a, short pair_b**
+
+The strategy exploits temporary price divergences between two correlated assets. When the spread deviates significantly from its historical mean, it suggests an opportunity to profit from the expected return to normal pricing.
+
+Traders take opposite positions in paired instruments - shorting the expensive asset and longing the cheaper one - anticipating market correction.
+</thinking>
+
+Your understanding is **correct**! Let me walk through the logic to confirm:
+
+## Spread Calculation
+```python
+spread = math.log(close_a) - math.log(close_b)
+```
+
+This means:
+- **Spread increases** when `close_a` goes up or `close_b` goes down
+- **Spread decreases** when `close_a` goes down or `close_b` goes up
+
+## Z-score Interpretation
+
+The z-score is calculated as:
+```python
+zscore = (spread - mean) / stdev
+```
+
+### High Positive Z-score
+- Current spread is **higher than historical mean**
+- This happens because:
+  - `log(close_a)` is **higher than normal**, OR
+  - `log(close_b)` is **lower than normal**
+- In other words: `close_a` is relatively expensive, `close_b` is relatively cheap
+- **Action**: Short `pair_a` (sell the expensive one) and Long `pair_b` (buy the cheap one)
+- Expect the spread to shrink back toward the mean
+
+### High Negative Z-score
+- Current spread is **lower than historical mean**
+- This happens because:
+  - `log(close_a)` is **lower than normal**, OR
+  - `log(close_b)` is **higher than normal**
+- In other words: `close_a` is relatively cheap, `close_b` is relatively expensive
+- **Action**: Long `pair_a` (buy the cheap one) and Short `pair_b` (sell the expensive one)
+- Expect the spread to increase back toward the mean
+
+## Summary
+
+| Z-score | Condition | pair_a | pair_b |
+|---------|-----------|--------|--------|
+| High Positive | spread too high | **SHORT** | **LONG** |
+| High Negative | spread too low | **LONG** | **SHORT** |
+
+Your reasoning is spot on - this is classic pairs trading mean-reversion logic!
+
+## User
+
+So,check at the should_long and shoul_short methods implemented in [@strategy_spread_pairs.py](file:///home/joan/projects/backtester-v2/strategies/strategy_spread_pairs.py) . They get a little tricky because the [@strategy_base.py](file:///home/joan/projects/backtester-v2/strategies/strategy_base.py) interface was created thinking in one single pair. So, should_long represents long in pair_a and short in pair_b and viceversa.
+
+## Assistant
+
+<thinking>
+Let me analyze the `should_long` and `should_short` methods in the context of the pairs trading strategy.
+
+From the code:
+
+```python
+def should_long(self, bar: tuple, indicators: float) -> bool:
+    # Should long pair_a
+    # Should short pair_b
+    zscore = indicators
+    return not self.is_long_open and zscore < -self.zscore_lower
+
+def should_short(self, bar: tuple, indicators: float) -> bool:
+    # Should short pair_a
+    # Should short pair_b
+    zscore = indicators
+    return not self.is_short_open and zscore > self.zscore_upper
+```
+
+Let me check the logic:
+
+1. `should_long` method:
+   - Comment says: "Should long pair_a" and "Should short pair_b"
+   - Condition: `zscore < -self.zscore_lower`
+   - This means when zscore is **negative** (below -zscore_lower)
+   - This is correct! When zscore is negative, spread is low, meaning close_a is cheap relative to close_b
+   - So we should LONG pair_a (buy cheap) and SHORT pair_b (sell expensive)
+   - ✓ This is correct!
+
+2. `should_short` method:
+   - Comment says: "Should short pair_a" and "Should short pair_b"
+   - Condition: `zscore > self.zscore_upper`
+   - This means when zscore is **positive** (above zscore_upper)
+   - This is correct! When zscore is positive, spread is high, meaning close_a is expensive relative to close_b
+   - So we should SHORT pair_a (sell expensive) and LONG pair_b (buy cheap)
+   - But the comment says "Should short pair_b" which is WRONG! It should be "Should long pair_b"
+   
+I notice a discrepancy in the comment for `should_short`. The method's logic is correct for shorting pair_a and longing pair_b, but the comment needs correction. The spread analysis reveals a key insight about the relationship between the two pairs' prices.
+
+When the spread becomes too high or too low, the strategy triggers specific trading actions to capitalize on price divergences. Shorting occurs when one pair becomes relatively expensive, while longing happens when another becomes relatively cheap.
+
+The method logic confirms these trading principles, with precise entry conditions based on z-score thresholds that signal optimal market entry points.
+</thinking>
+
+Looking at the methods:
+
+```python
+def should_long(self, bar: tuple, indicators: float) -> bool:
+    # Should long pair_a
+    # Should short pair_b
+    zscore = indicators
+    return not self.is_long_open and zscore < -self.zscore_lower
+
+def should_short(self, bar: tuple, indicators: float) -> bool:
+    # Should short pair_a
+    # Should short pair_b  ← This comment is WRONG
+    zscore = indicators
+    return not self.is_short_open and zscore > self.zscore_upper
+```
+
+## Analysis
+
+### `should_long` ✓ Correct
+- **Condition**: `zscore < -self.zscore_lower` (high negative zscore)
+- **Meaning**: Spread is too low → `close_a` is cheap, `close_b` is expensive
+- **Action**: Long `pair_a` + Short `pair_b`
+- **Comment**: Correct ✓
+
+### `should_short` - Comment is wrong!
+- **Condition**: `zscore > self.zscore_upper` (high positive zscore)
+- **Meaning**: Spread is too high → `close_a` is expensive, `close_b` is cheap
+- **Action**: Short `pair_a` + Long `pair_b`
+- **Comment**: Says "Should short pair_b" but it should say "Should long pair_b" ✗
+
+## Summary
+
+| Method | Z-score Condition | pair_a | pair_b |
+|--------|-------------------|--------|--------|
+| `should_long` | `zscore < -zscore_lower` | **LONG** | SHORT |
+| `should_short` | `zscore > zscore_upper` | **SHORT** | LONG |
+
+The **logic is correct** in both methods, but the comment in `should_short` is misleading - it says "Should short pair_b" when it should say "Should long pair_b".
+
+You should fix the comment:
+
+```python
+def should_short(self, bar: tuple, indicators: float) -> bool:
+    # Should short pair_a
+    # Should long pair_b
+    zscore = indicators
+    return not self.is_short_open and zscore > self.zscore_upper
+```
+
+## User
+
+So, with the logic that you already know, check at the should_close_long and should_close_short methods of [@strategy_spread_pairs.py](file:///home/joan/projects/backtester-v2/strategies/strategy_spread_pairs.py)
+
+## Assistant
+
+<thinking>
+Let me analyze the `should_close_long` and `should_close_short` methods based on the pairs trading logic I already understand.
+
+**Recap of the strategy:**
+- Spread = log(close_a) - log(close_b)
+- Z-score = (spread - mean) / stdev
+
+**Opening positions:**
+- `should_long`: zscore < -zscore_lower (spread is low, pair_a cheap, pair_b expensive) → LONG pair_a, SHORT pair_b
+- `should_short`: zscore > zscore_upper (spread is high, pair_a expensive, pair_b cheap) → SHORT pair_a, LONG pair_b
+
+**Closing positions:**
+
+Let's think about `should_close_long`:
+- This is called when we have a LONG position on pair_a (and SHORT on pair_b)
+- We opened when zscore was very negative (spread was too low)
+- We expect the spread to revert to the mean (zscore → 0)
+- **Take profit**: When zscore >= 0, the spread has returned to/beyond the mean → close positions
+- **Stop loss**: When zscore becomes even MORE negative (below -zscore_sl_lower), the spread has diverged further → close to limit losses
+
+Let's check the code:
+```python
+def should_close_long(self, trade: Trade, bar: tuple, indicators: float) -> bool:
+    # Should close long on pair_a
+    # Should close short on pair_b
+    zscore = indicators
+
+    if self.is_long_open:
+        # Take profit
+        if zscore >= 0:
+            return True
+
+        # Stop loss
+        if zscore <= -self.zscore_sl_lower:
+            return True
+
+    return False
+```
+
+This looks correct! 
+- Take profit: zscore >= 0 (spread returned to mean) ✓
+- Stop loss: zscore <= -zscore_sl_lower (spread diverged further negative) ✓
+
+
+- The `should_close_short` method similarly checks for mean reversion when the spread was initially high
+- Take profit triggers when zscore drops to zero, indicating successful spread normalization
+- Stop loss activates if the spread continues expanding beyond the upper threshold
+</thinking>
+
+Let me analyze the `should_close_long` and `should_close_short` methods:
+
+## `should_close_long` Analysis
+
+```python
+def should_close_long(self, trade: Trade, bar: tuple, indicators: float) -> bool:
+    # Should close long on pair_a
+    # Should close short on pair_b
+    zscore = indicators
+
+    if self.is_long_open:
+        # Take profit
+        if zscore >= 0:
+            return True
+
+        # Stop loss
+        if zscore <= -self.zscore_sl_lower:
+            return True
+
+    return False
+```
+
+**Context**: We opened LONG on `pair_a` + SHORT on `pair_b` when zscore was very negative (below `-zscore_lower`)
+
+| Condition | Logic | Correct? |
+|-----------|-------|----------|
+| **Take Profit**: `zscore >= 0` | Spread returned to mean → profit realized | ✓ |
+| **Stop Loss**: `zscore <= -zscore_sl_lower` | Spread diverged further negative → cut losses | ✓ |
+
+## `should_close_short` Analysis
+
+```python
+def should_close_short(self, trade: Trade, bar: tuple, indicators: float) -> bool:
+    # Should close short on pair_a
+    # Should close long on pair_b
+    zscore = indicators
+
+    if self.is_short_open:
+        # Take profit
+        if zscore <= 0:
+            return True
+
+        # Stop loss
+        if zscore >= self.zscore_sl_upper:
+            return True
+
+    return False
+```
+
+**Context**: We opened SHORT on `pair_a` + LONG on `pair_b` when zscore was very positive (above `zscore_upper`)
+
+| Condition | Logic | Correct? |
+|-----------|-------|----------|
+| **Take Profit**: `zscore <= 0` | Spread returned to mean → profit realized | ✓ |
+| **Stop Loss**: `zscore >= zscore_sl_upper` | Spread diverged further positive → cut losses | ✓ |
+
+## Summary
+
+Both methods are **correct**! 
+
+- **Take profit**: Close when zscore crosses zero (mean reversion completed)
+- **Stop loss**: Close when zscore diverges even further from the entry point (the trade thesis was wrong)
+
+The stop loss thresholds (`zscore_sl_lower` and `zscore_sl_upper`) are set further from zero than the entry thresholds, which makes sense:
+- Enter when `zscore < -zscore_lower` (e.g., -2.0)
+- Stop loss when `zscore <= -zscore_sl_lower` (e.g., -3.0, even more extreme)
+
+This gives the trade room to work while limiting losses if the divergence continues.
+
+## User
+
+[@strategy_spread_pairs.py (206:240)](file:///home/joan/projects/backtester-v2/strategies/strategy_spread_pairs.py#L206:240) The open_position method was a bit tricky because here I have to open trade long in pair_a and short in pair_b. Additionally, I have to save the trade_b in self.trade_b, because I will need it to close it in close_position. Check the logic.
+
+## Assistant
+
+<thinking>
+The user wants me to check the logic of the `open_position` method. Let me analyze it carefully.
+
+The method:
+1. Gets the position size based on `position_entry_pct`
+2. Creates order_a for the symbol passed in with the direction passed in
+3. Determines the other symbol (pair_b if symbol is pair_a, and vice versa)
+4. Determines the other direction (opposite of the passed direction)
+5. Creates order_b for the other symbol with the opposite direction
+6. Opens both trades
+7. Saves trade_b in self.trade_b
+8. Sets is_long_open or is_short_open based on the direction
+
+Let me think about the flow:
+
+When `should_long` returns true:
+- It's called from `run_strategy` with the current bar's symbol
+- The condition is `zscore < -zscore_lower`
+- `should_long` should trigger: LONG pair_a, SHORT pair_b
+
+When `should_short` returns true:
+- It's called from `run_strategy` with the current bar's symbol
+- The condition is `zscore > zscore_upper`
+- `should_short` should trigger: SHORT pair_a, LONG pair_b
+
+Looking at `run_strategy` in `strategy_base.py`:
+```python
+if self.should_long(bar, indicators):
+    print(f"[{symbol}] Abriendo posición LONG")
+    await self.open_position(symbol, OrderDirection.BUY)
+
+if self.should_short(bar, indicators):
+    print(f"[{symbol}] Abriendo posición SHORT")
+    await self.open_position(symbol, OrderDirection.SELL)
+```
+
+So when `should_long` is true:
+- `open_position` is called with `OrderDirection.BUY`
+- `order_a` is created with `OrderDirection.BUY` for the symbol passed in
+- `other_direction` becomes `OrderDirection.SELL`
+
+
+- `order_b` is created with `OrderDirection.SELL` for the other symbol
+
+When `should_short` is true:
+- `open_position` is called with `OrderDirection.SELL`
+- `order_a` is created with `OrderDirection.SELL` for the symbol passed in
+- `other_direction` becomes `OrderDirection.BUY`
+- `order_b` is created with `OrderDirection.BUY` for the other symbol
+
+The issue is that `symbol` could be either `pair_a` or `pair_b` depending on which bar triggered the condition. The strategy needs to ensure that when opening a long position, it's always `pair_a` that gets the BUY order, and when opening a short position, it's always `pair_a` that gets the SELL order. The current implementation doesn't guarantee this alignment—it depends on which symbol's bar is being processed. The `open_position` method receives whichever symbol triggered the condition, but it needs to handle both pairs consistently. When `should_long` triggers, the strategy should go long on pair_a and short on pair_b, regardless of which symbol's bar initiated the signal. The same logic applies to `should_short`—it should short pair_a and long pair_b. The current implementation appears to handle this correctly by determining the other symbol and its corresponding direction based on the input parameters. The logic appears sound. When `should_long` triggers, the method receives `OrderDirection.BUY` and opens a long position on the symbol that triggered it while simultaneously opening a short on the other symbol. The same principle applies in reverse for `should_short`—it shorts the triggering symbol and goes long on the counterpart. This ensures the spread trade executes correctly regardless of which symbol initiates the signal.
+</thinking>
+
+Let me analyze the `open_position` method logic carefully.
+
+Looking at how it's called from `strategy_base.py`:
+```python
+if self.should_long(bar, indicators):
+    await self.open_position(symbol, OrderDirection.BUY)
+
+if self.should_short(bar, indicators):
+    await self.open_position(symbol, OrderDirection.SELL)
+```
+
+The `symbol` parameter is whichever symbol's bar triggered the condition. Let me trace through both scenarios:
+
+## Scenario 1: `should_long` triggers (zscore < -zscore_lower)
+
+Expected: LONG pair_a, SHORT pair_b
+
+| Step | What happens |
+|------|--------------|
+| Called with | `symbol` (could be pair_a or pair_b), `OrderDirection.BUY` |
+| `order_a` | BUY on `symbol` |
+| `other_direction` | SELL (opposite of BUY) |
+| `order_b` | SELL on `other_symbol` |
+
+**Result**: BUY on the triggering symbol, SELL on the other. ✓
+
+## Scenario 2: `should_short` triggers (zscore > zscore_upper)
+
+Expected: SHORT pair_a, LONG pair_b
+
+| Step | What happens |
+|------|--------------|
+| Called with | `symbol` (could be pair_a or pair_b), `OrderDirection.SELL` |
+| `order_a` | SELL on `symbol` |
+| `other_direction` | BUY (opposite of SELL) |
+| `order_b` | BUY on `other_symbol` |
+
+**Result**: SELL on the triggering symbol, BUY on the other. ✓
+
+## The Logic is Correct!
+
+The key insight is that in pairs trading, it doesn't matter which symbol's bar triggers the signal - you always take opposite positions on both symbols. The method correctly:
+
+1. Opens a position on the triggering symbol with the given direction
+2. Opens the **opposite** position on the **other** symbol
+3. Stores `trade_b` for later closing
+4. Sets the appropriate flag (`is_long_open` or `is_short_open`)
+
+This ensures the spread trade is executed correctly regardless of whether `pair_a` or `pair_b` triggers the signal.
+
+**One small note**: The variable name `order_a` might be slightly misleading since it's not necessarily for `pair_a` - it's for whichever symbol triggered the signal. But this is just a naming consideration, not a logic issue.
+
+## User
+
+you are right about the variable names. I've changed them
+
+## Assistant
+
+<thinking>
+The user confirmed that my analysis was correct and they've changed the variable names to be clearer. They didn't ask me anything specific, so I should acknowledge their response briefly and positively.
+</thinking>
+
+Great! That makes the code clearer. The logic is solid - the method correctly handles opening both legs of the pairs trade with opposite directions, regardless of which symbol triggers the signal.
+
+If you want me to review the `close_position` method as well, or any other part of the strategy, just let me know!
+
+## User
+
+check at the close_position method of [@strategy_spread_pairs.py](file:///home/joan/projects/backtester-v2/strategies/strategy_spread_pairs.py) . I'm having doubts if trade that is in the parameter will be the same that returns open_trade, because if not, I thing this is not going to run well... Check it deeply.
+
+## Assistant
+
+<thinking>
+The user wants me to check the `close_position` method and analyze whether the `trade` parameter will be the same as the trade returned by `open_trade`. Let me trace through the flow carefully.
+
+First, let me look at the `run_strategy` method in `strategy_base.py` to understand how `close_position` is called:
+
+```python
+async def run_strategy(self) -> None:
+
+    async for bar in self.engine.get_stream():
+        symbol = bar[0]
+        try:
+            current_price = float(bar[5])
+            await self.broker.exchange.set_current_price(symbol, current_price)
+        except Exception as e:
+            print(f"Error al establecer el precio en el exchange: {e}")
+            continue
+
+        try:
+            indicators = await self._generate_indicators(bar)
+        except Exception as e:
+            print(f"Error al generar indicadores: {e}")
+            continue
+
+        for trade in list(self.broker.opened_trades):
+            if trade.symbol == symbol:
+                if trade.direction == OrderDirection.BUY and self.should_close_long(
+                    trade, bar, indicators
+                ):
+                    print(f"[{symbol}] Cerrando posición LONG")
+                    await self.close_position(trade)
+                elif (
+                    trade.direction == OrderDirection.SELL
+                    and self.should_close_short(trade, bar, indicators)
+                ):
+                    print(f"[{symbol}] Cerrando posición SHORT")
+                    await self.close_position(trade)
+
+        if self.should_long(bar, indicators):
+            print(f"[{symbol}] Abriendo posición LONG")
+            await self.open_position(symbol, OrderDirection.BUY)
+
+        if self.should_short(bar, indicators):
+            print(f"[{symbol}] Abriendo posición SHORT")
+            await self.open_position(symbol, OrderDirection.SELL)
+```
+
+So the `close_position` method is called with a `trade` that comes from `self.broker.opened_trades`. 
+
+Now examining `open_position`:
+```python
+async def open_position(self, symbol: str, order_direction: OrderDirection) -> None:
+    amount_base = await self.broker.get_size_position(
+        symbol, self.position_entry_pct
+    )
+
+    order = OrderCreate(
+        symbol=symbol,
+        type=OrderType.MARKET,
+        direction=order_direction,
+        amount_base=amount_base,
+        price=None,
+    )
+
+    other_symbol = self.symbol_b if symbol == self.symbol_a else self.symbol_a
+    other_direction = (
+        OrderDirection.BUY
+        if order_direction == OrderDirection.SELL
+        else OrderDirection.SELL
+    )
+
+    other_order = OrderCreate(
+        symbol=other_symbol,
+        type=OrderType.MARKET,
+        direction=other_direction,
+        amount_base=amount_base,
+        price=None,
+    )
+
+    await self.broker.open_trade(order)
+    self.other_trade = await self.broker.open_trade(other_order)
+
+    if order_direction == OrderDirection.BUY:
+        self.is_long_open = True
+    else:
+        self.is_short_open = True
+```
+
+The method creates two orders: one for the primary symbol and one for the paired symbol. Both trades get added to `self.broker.opened_trades`, but only the paired trade is stored in `self.other_trade`. When `run_strategy` iterates through opened trades, it passes each trade to `close_position`, but the method only has access to `self.other_trade` for closing the paired position. d in `self.other_trade` - that's the other symbol's trade.
+
+So when iterating through `opened_trades`, if we encounter `trade` (from the first `open_trade` call), we have `self.other_trade` pointing to the second trade. But what if we encounter the second trade first? Then `trade` would be the second trade, and `self.other_trade` is still the second trade - we'd miss the first trade entirely.
+
+Actually, `other_trade` is only set during the most recent `open_position` call. If positions are opened and closed sequentially, this could work, but if multiple pairs are active simultaneously, `self.other_trade` gets overwritten. The real problem is that `self.other_trade` always references the same trade object regardless of which trade we're currently processing from `opened_trades`.
+
+When `run_strategy` iterates through opened trades and finds one matching the current symbol, it calls `close_position(trade)`. But `self.other_trade` was set during the last `open_position` call and doesn't change based on which trade we're currently processing. So if I have trades for both symbols in `opened_trades` and I'm iterating through them, `self.other_trade` might point to the wrong trade or even a trade that's already been closed.
+
+Looking at the actual flow: when I open a long position on symbol_a, I create two trades—one gets added to `opened_trades` and I store the other in `self.other_trade`. Both trades end up in `opened_trades` eventually, so when iterating, I could encounter either trade first depending on order. This means `close_position` could be called with the wrong trade object, and `self.other_trade` might not correspond to the trade currently being processed.
+
+When closing, the logic relies on checking `trade.direction` to set flags like `is_long_open`, but if the first trade encountered doesn't match the expected direction, the flags get set incorrectly. The real problem is that `self.other_trade` assumes a fixed pairing, but the iteration order through `opened_trades` determines which trade gets processed first, creating a mismatch between what's stored and what's being closed.
+
+There's also a state management issue: `self.other_trade` persists in the object even after closing. If both trades exist in `opened_trades` and we close them sequentially, the second iteration would still try to use `self.other_trade` even though it's already been closed. We need to clear this reference and verify trades are actually open before attempting to close them.
+</thinking>
+
+Let me trace through the flow carefully to understand this potential issue.
+
+First, let me look at how `close_position` is called from `strategy_base.py`:
+
+```python
+for trade in list(self.broker.opened_trades):
+    if trade.symbol == symbol:
+        if trade.direction == OrderDirection.BUY and self.should_close_long(
+            trade, bar, indicators
+        ):
+            await self.close_position(trade)
+        elif (
+            trade.direction == OrderDirection.SELL
+            and self.should_close_short(trade, bar, indicators)
+        ):
+            await self.close_position(trade)
+```
+
+And the `open_position` method:
+
+```python
+async def open_position(self, symbol: str, order_direction: OrderDirection) -> None:
+    ...
+    await self.broker.open_trade(order)              # Trade 1 - NOT saved!
+    self.other_trade = await self.broker.open_trade(other_order)  # Trade 2 - saved
+    ...
+```
+
+## The Problem
+
+There are actually **two issues**:
+
+### Issue 1: The first trade is not stored
+
+In `open_position`:
+- The first trade returned by `open_trade(order)` is **NOT stored anywhere** in the strategy
+- Only the second trade (`other_order`) is saved to `self.other_trade`
+
+### Issue 2: Race condition with `opened_trades` iteration
+
+The `trade` parameter passed to `close_position` comes from iterating `self.broker.opened_trades`. But both trades (from `symbol` and `other_symbol`) are in `opened_trades`.
+
+Let me trace through a scenario:
+
+**When opening:**
+1. `open_trade(order)` for `symbol` → creates Trade A, adds to `opened_trades`, returns Trade A (not stored)
+2. `open_trade(other_order)` for `other_symbol` → creates Trade B, adds to `opened_trades`, returns Trade B (stored in `self.other_trade`)
+
+**When closing (iterating `opened_trades`):**
+
+| Scenario | Which trade is passed? | What happens |
+|----------|----------------------|--------------|
+| Trade A comes first in iteration | Trade A (not stored) | Close Trade A ✓, Close `self.other_trade` (Trade B) ✓ |
+| Trade B comes first in iteration | Trade B (IS `self.other_trade`) | Close Trade B ✓, Close `self.other_trade` (Trade B again!) ✗ |
+
+**If Trade B is encountered first:**
+- `close_position(trade)` where `trade` IS `self.other_trade`
+- Both calls to `close_trade` would try to close the **same trade** (Trade B)
+- Trade A would never get closed!
+
+## The Fix
+
+You should store **both trades** explicitly:
+
+```python
+async def open_position(self, symbol: str, order_direction: OrderDirection) -> None:
+    ...
+    self.trade_a = await self.broker.open_trade(order)
+    self.trade_b = await self.broker.open_trade(other_order)
+    ...
+
+async def close_position(self, trade: Trade) -> None:
+    # Close both trades explicitly - ignore the trade parameter
+    if self.trade_a is not None:
+        await self.broker.close_trade(self.trade_a, OrderType.MARKET)
+        self.trade_a = None
+    if self.trade_b is not None:
+        await self.broker.close_trade(self.trade_b, OrderType.MARKET)
+        self.trade_b = None
+    
+    # Reset flags based on which position type was open
+    self.is_long_open = False
+    self.is_short_open = False
+```
+
+Or even simpler - since you have `is_long_open` and `is_short_open` flags, you can just close both stored trades and ignore the `trade` parameter entirely (since a spread position is always both trades together).
+
+## User
+
+Ok, you're right. I've simplified the logic. I've deleted the self.is_long_open and self.is_short_open flags. I've created the self.trade attribute, so now I can store both trades. I've created the _is_open private method to determine si a specific symbol is open as long or short. I use this private method in should_long, should_short, should_close_long and should_close_short. In open_position I store both trades. In close_position I close both trades. Look carefully if the logic is correct.
+
+## Assistant
+
+<thinking>
+The user says they've simplified the logic by:
+1. Deleting `self.is_long_open` and `self.is_short_open` flags
+2. Creating `self.trade` attribute to store both trades
+3. Creating `_is_open` private method to determine if a specific symbol is open as long or short
+4. Using `_is_open` in `should_long`, `should_short`, `should_close_long`, and `should_close_short`
+5. Storing both trades in `open_position`
+6. Closing both trades in `close_position`
+
+I need to read the updated file to check if the logic is correct.
+</thinking>
+
+**Tool Call: Read file `strategies/strategy_spread_pairs.py`**
+Status: Completed
+
+```strategies/strategy_spread_pairs.py
+import asyncio
+import math
+import statistics
+from collections import deque
+from datetime import datetime
+from typing import Any
+
+import optuna
+import pandas as pd
+
+from broker import BrokerBase
+from engine import EngineBacktest, EngineBase
+from exchange import ExchangeSimulated
+from models import OrderCreate, OrderDirection, OrderType, Trade
+from strategies.strategy_base import StrategyBase
+from utils.logger import get_logger
+
+logger = get_logger(
+    __name__, f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_strategy.log"
+)
+
+
+class StrategySpreadPairs(StrategyBase):
+    def __init__(
+        self,
+        broker: BrokerBase,
+        engine: EngineBase,
+        zscore_lower: float,
+        zscore_upper: float,
+        zscore_sl_lower: float,
+        zscore_sl_upper: float,
+        rolling_window: int,
+        symbol_a: str,
+        symbol_b: str,
+    ) -> None:
+        super().__init__(broker, engine)
+
+        self.zscore_lower = zscore_lower
+        self.zscore_upper = zscore_upper
+        self.zscore_sl_lower = zscore_sl_lower
+        self.zscore_sl_upper = zscore_sl_upper
+        self.rolling_window = rolling_window
+        self.symbol_a = symbol_a
+        self.symbol_b = symbol_b
+
+        self.position_entry_pct = 0.245
+        # self.is_long_open = False
+        # self.is_short_open = False
+
+        self.pending_bars: dict[int, float] = {}
+        self.spreads: deque[float] = deque(maxlen=rolling_window)
+        self.trade: Trade | None = None
+        self.other_trade: Trade | None = None
+
+    @classmethod
+    def init_strategy(
+        cls,
+        params: dict[str, Any],
+        data: dict[str, pd.DataFrame],
+        cash: float,
+        commision_pct: float,
+    ) -> "StrategySpreadPairs":
+        exchange = ExchangeSimulated(cash=cash, commision_pct=commision_pct)
+        broker = BrokerBase(exchange)
+        engine = EngineBacktest(data)
+
+        symbols = data.keys()
+        if len(symbols) != 2:
+            raise Exception("Esta estrategia sólo permite dos símbolos.")
+
+        symbol_a, symbol_b = symbols
+
+        return cls(
+            broker,
+            engine,
+            params["zscore_lower"],
+            params["zscore_upper"],
+            params["zscore_sl_lower"],
+            params["zscore_sl_upper"],
+            params["rolling_window"],
+            symbol_a,
+            symbol_b,
+        )
+
+    @classmethod
+    def optimize(
+        cls, data: dict[str, pd.DataFrame], cash: float, commision_pct: float
+    ) -> dict[str, Any]:
+        def objective(trial: optuna.Trial) -> float:
+            params: dict[str, Any] = {}
+            params["zscore_lower"] = trial.suggest_float(
+                "zscore_lower", 1.0, 5.0, step=0.5
+            )
+            params["zscore_upper"] = trial.suggest_float(
+                "zscore_upper", 1.0, 5.0, step=0.5
+            )
+            params["zscore_sl_lower"] = trial.suggest_float(
+                "zscore_sl_lower", params["zscore_lower"], 8.0, step=0.5
+            )
+            params["zscore_sl_upper"] = trial.suggest_float(
+                "zscore_sl_upper", params["zscore_upper"], 8.0, step=0.5
+            )
+            params["rolling_window"] = trial.suggest_int(
+                "rolling_window", 5, 100, step=5
+            )
+
+            async def run_backtest():
+                strategy = cls.init_strategy(
+                    params=params, data=data, cash=cash, commision_pct=commision_pct
+                )
+
+                await strategy.run_strategy()
+                metrics = await strategy.broker.get_metrics()
+
+                if metrics:
+                    for key, value in metrics.items():
+                        trial.set_user_attr(key, value)
+
+                return float(metrics["sharpe_ratio"])
+
+            return asyncio.run(run_backtest())
+
+        study = optuna.create_study(direction="maximize")
+        study.optimize(objective, n_trials=20)
+        best_params = study.best_params
+
+        logger.info(f"Best parameters: {best_params}")
+        logger.info(f"Best value: {study.best_value}")
+        logger.info(f"Metrics: {study.best_trial.user_attrs}")
+        logger.info("----------------------------------------------------------")
+
+        return best_params
+
+    async def _generate_indicators(self, bar: tuple) -> float:
+        # (symbol, timestamp_ms, open, high, low, close, volume)
+        symbol, timestamp_ms, _, _, _, close, _ = bar
+
+        if timestamp_ms in self.pending_bars:
+            other_close = self.pending_bars[timestamp_ms]
+            self.pending_bars = {}
+
+            if symbol == self.symbol_a:
+                close_a, close_b = close, other_close
+            else:
+                close_a, close_b = other_close, close
+
+            spread = math.log(close_a) - math.log(close_b)
+            self.spreads.append(spread)
+
+            if len(self.spreads) < self.rolling_window:
+                raise Exception(f"Buffer insuficiente: {len(self.spreads)}")
+
+            mean = statistics.mean(self.spreads)
+            stdev = statistics.stdev(self.spreads)
+
+            return (spread - mean) / stdev if stdev != 0 else 0.0
+
+        else:
+            self.pending_bars = {timestamp_ms: close}
+
+            raise Exception(f"Esperando pareja para {timestamp_ms}")
+
+    def _is_open(self, symbol: str, direction: OrderDirection) -> bool:
+        return (
+            self.trade is not None
+            and self.trade.direction == direction
+            and self.trade.symbol == symbol
+        ) or (
+            self.other_trade is not None
+            and self.other_trade.direction == direction
+            and self.other_trade.symbol == symbol
+        )
+
+    def should_long(self, bar: tuple, indicators: float) -> bool:
+        # Should long pair_a
+        # Should short pair_b
+        symbol = bar[0]
+        zscore = indicators
+
+        is_long_open = self._is_open(symbol, OrderDirection.BUY)
+
+        return not is_long_open and zscore < -self.zscore_lower
+
+    def should_short(self, bar: tuple, indicators: float) -> bool:
+        # Should short pair_a
+        # Should long pair_b
+        symbol = bar[0]
+        zscore = indicators
+
+        is_short_open = self._is_open(symbol, OrderDirection.SELL)
+
+        return not is_short_open and zscore > self.zscore_upper
+
+    def should_close_long(self, trade: Trade, bar: tuple, indicators: float) -> bool:
+        # Should close long on pair_a
+        # Should close short on pair_b
+        symbol = bar[0]
+        zscore = indicators
+
+        is_long_open = self._is_open(symbol, OrderDirection.BUY)
+
+        if is_long_open:
+            # Take profit
+            if zscore >= 0:
+                return True
+
+            # Stop loss
+            if zscore <= -self.zscore_sl_lower:
+                return True
+
+        return False
+
+    def should_close_short(self, trade: Trade, bar: tuple, indicators: float) -> bool:
+        # Should close short on pair_a
+        # Should close long on pair_b
+        symbol = bar[0]
+        zscore = indicators
+
+        is_short_open = self._is_open(symbol, OrderDirection.SELL)
+
+        if is_short_open:
+            # Take profit
+            if zscore <= 0:
+                return True
+
+            # Stop loss
+            if zscore >= self.zscore_sl_upper:
+                return True
+
+        return False
+
+    async def open_position(self, symbol: str, order_direction: OrderDirection) -> None:
+        amount_base = await self.broker.get_size_position(
+            symbol, self.position_entry_pct
+        )
+
+        order = OrderCreate(
+            symbol=symbol,
+            type=OrderType.MARKET,
+            direction=order_direction,
+            amount_base=amount_base,
+            price=None,
+        )
+
+        other_symbol = self.symbol_b if symbol == self.symbol_a else self.symbol_a
+        other_direction = (
+            OrderDirection.BUY
+            if order_direction == OrderDirection.SELL
+            else OrderDirection.SELL
+        )
+
+        other_order = OrderCreate(
+            symbol=other_symbol,
+            type=OrderType.MARKET,
+            direction=other_direction,
+            amount_base=amount_base,
+            price=None,
+        )
+
+        self.trade = await self.broker.open_trade(order)
+        self.other_trade = await self.broker.open_trade(other_order)
+
+    async def close_position(self, trade: Trade) -> None:
+        if self.trade is not None and self.other_trade is not None:
+            await self.broker.close_trade(self.trade, OrderType.MARKET)
+            await self.broker.close_trade(self.other_trade, OrderType.MARKET)
+
+    def stop_strategy(self) -> None: ...
+
+```
+
+
+## Assistant
+
+<thinking>
+Now let me analyze the logic carefully.
+
+The user has:
+1. Created `self.trade` and `self.other_trade` attributes to store both trades
+2. Created `_is_open(symbol, direction)` method to check if a specific symbol has an open position with a specific direction
+3. Updated `should_long`, `should_short`, `should_close_long`, `should_close_short` to use `_is_open`
+4. In `open_position`, stores both trades
+5. In `close_position`, closes both trades
+
+Let me trace through the logic:
+
+### `_is_open` method:
+```python
+def _is_open(self, symbol: str, direction: OrderDirection) -> bool:
+    return (
+        self.trade is not None
+        and self.trade.direction == direction
+        and self.trade.symbol == symbol
+    ) or (
+        self.other_trade is not None
+        and self.other_trade.direction == direction
+        and self.other_trade.symbol == symbol
+    )
+```
+
+This checks if either `self.trade` or `self.other_trade` has the specified symbol and direction. Looks correct.
+
+### `should_long`:
+```python
+def should_long(self, bar: tuple, indicators: float) -> bool:
+    # Should long pair_a
+    # Should short pair_b
+    symbol = bar[0]
+    zscore = indicators
+
+    is_long_open = self._is_open(symbol, OrderDirection.BUY)
+
+    return not is_long_open and zscore < -self.zscore_lower
+```
+
+This checks if there's no long position open on the current symbol, and zscore is below the lower threshold.
+
+### `should_short`:
+```python
+def should_short(self, bar: tuple, indicators: float) -> bool:
+    # Should short pair_a
+    # Should long pair_b
+    symbol = bar[0]
+    zscore = indicators
+
+    is_short_open = self._is_open(symbol, OrderDirection.SELL)
+
+    return not is_short_open and zscore > self.zscore_upper
+```
+
+This checks if there's no short position open on the current symbol, and zscore is above the upper threshold.
+
+### `should_close_long`:
+```python
+def should_close_long(self, trade: Trade, bar: tuple, indicators: float) -> bool:
+    # Should close long on pair_a
+    # Should close short on pair_b
+    symbol = bar[0]
+    zscore = indicators
+
+    is_long_open = self._is_open(symbol, OrderDirection.BUY)
+
+    if is_long_open:
+        # Take profit
+        if zscore >= 0:
+            return True
+
+        # Stop loss
+        if zscore <= -self.zscore_sl_lower:
+            return True
+
+    return False
+```
+
+This checks if a long position is open on the current symbol, then evaluates whether to close based on zscore thresholds for take profit or stop loss.
+
+### `should_close_short`:
+```python
+def should_close_short(self, trade: Trade, bar: tuple, indicators: float) -> bool:
+    # Should close short on pair_a
+    # Should close long on pair_b
+    symbol = bar[0]
+    zscore = indicators
+
+    is_short_open = self._is_open(symbol, OrderDirection.SELL)
+
+    if is_short_open:
+        # Take profit
+        if zscore <= 0:
+            return True
+
+        # Stop loss
+        if zscore >= self.zscore_sl_upper:
+            return True
+
+    return False
+```
+
+Similar logic for short positions—checks if a short is open on the symbol, then closes if zscore crosses the take profit or stop loss thresholds.
+
+### `open_position`:
+```python
+async def open_position(self, symbol: str, order_direction: OrderDirection) -> None:
+    ...
+    self.trade = await self.broker.open_trade(order)
+    self.other_trade = await self.broker.open_trade(other_order)
+```
+
+Both trades get stored, which resolves the earlier problem.
+
+### `close_position`:
+```python
+async def close_position(self, trade: Trade) -> None:
+    if self.trade is not None and self.other_trade is not None:
+        await self.broker.close_trade(self.trade, OrderType.MARKET)
+        await self.broker.close_trade(self.other_trade, OrderType.MARKET)
+```
+
+Both trades close at once, which aligns with the spread strategy approach.
+
+### Main Issue: Not clearing trades after closing
+
+After `close_position` executes, `self.trade` and `self.other_trade` remain populated. They need to be reset to `None` to signal that no positions are active anymore. Without this reset, `_is_open` continues to think positions are still open.
+
+When `should_long` and `should_short` both return True for an open position with the opposite direction, the strategy would incorrectly attempt to open a new spread position. The problem stems from how `_is_open` checks positions—it only looks for a BUY on the current symbol when deciding if a long spread is already open, but doesn't account for the paired SHORT position that should exist simultaneously.
+
+For example, if `symbol_a` has an open BUY and `symbol_b` has an open SELL, checking `_is_open(symbol_a, BUY)` correctly identifies the position exists. However, when checking `symbol_b`, the logic breaks down because it's looking for a BUY that doesn't exist—the SELL position is what should be detected.
+
+In `should_short`, the method retrieves the current bar's symbol and checks if a SELL position is already open for that symbol. This means when processing `symbol_b`'s bar with a SELL already active, `is_short_open` evaluates to True, causing `should_short` to return False and preventing duplicate position entries.
+
+Similarly, `should_long` checks for an existing BUY position on the current symbol, so if `symbol_a` already has a BUY open, it won't trigger another long entry. This logic prevents opening multiple positions on the same symbol in the same direction.
+
+Now I need to trace through the closing flow. In `strategy_base.py`, the `run_strategy` method iterates through opened trades and checks whether each should be closed based on its direction and the current indicators.
+
+For each trade in `opened_trades`, if it's a BUY and `should_close_long` returns True, the strategy closes it. If it's a SELL and `should_close_short` returns True, it closes that position. Both `should_close_long` and `should_close_short` check if a position exists in that direction before proceeding with the close logic.
+
+The `close_position` method then handles the actual closing by calling `broker.close_trade()` for both the main trade and its paired trade, checking that both exist before executing. This ensures that when a position is closed, its corresponding trade is also closed.
+
+There's a critical issue: after closing, the trades remain stored in `self.trade` and `self.other_trade` rather than being reset to None, so the state persists incorrectly. Additionally, there's no mechanism preventing multiple spreads from opening simultaneously, and the z-score thresholds that trigger long/short signals could potentially overlap, creating conflicting position signals.
+</thinking>
+
+Let me analyze the updated code carefully.
+
+## Issues Found
+
+### Issue 1: Not clearing trades after closing ⚠️
+
+After closing both trades, you're not resetting them to `None`:
+
+```python
+async def close_position(self, trade: Trade) -> None:
+    if self.trade is not None and self.other_trade is not None:
+        await self.broker.close_trade(self.trade, OrderType.MARKET)
+        await self.broker.close_trade(self.other_trade, OrderType.MARKET)
+        # Missing: self.trade = None
+        # Missing: self.other_trade = None
+```
+
+This means `_is_open` will still return `True` after closing, and you won't be able to open new positions.
+
+### Issue 2: Potential double-close scenario
+
+If both trades end up in `broker.opened_trades`, the loop in `run_strategy` might call `close_position` twice:
+1. First call: closes both trades (they get removed from `opened_trades`)
+2. Second call: tries to close again, but `self.trade` and `self.other_trade` are still not `None`, so it attempts to close already-closed trades
+
+### Issue 3: `should_long` and `should_short` can both return `True` when a position is open
+
+When a spread position is open (e.g., LONG on symbol_a, SHORT on symbol_b):
+
+| Bar being processed | `should_long` returns | `should_short` returns |
+|---------------------|----------------------|------------------------|
+| symbol_a | `False` (BUY exists) | `True` (SELL doesn't exist) |
+| symbol_b | `True` (BUY doesn't exist) | `False` (SELL exists) |
+
+This means when a spread is already open, the strategy might try to open a **new spread in the opposite direction** on every bar!
+
+You should add a check to ensure **no position is open at all** before opening a new one.
+
+## Suggested Fix
+
+```python
+def _is_any_open(self) -> bool:
+    """Check if any position is open."""
+    return self.trade is not None or self.other_trade is not None
+
+def should_long(self, bar: tuple, indicators: float) -> bool:
+    # Should long pair_a
+    # Should short pair_b
+    symbol = bar[0]
+    zscore = indicators
+
+    is_long_open = self._is_open(symbol, OrderDirection.BUY)
+
+    return not is_long_open and not self._is_any_open() and zscore < -self.zscore_lower
+
+def should_short(self, bar: tuple, indicators: float) -> bool:
+    # Should short pair_a
+    # Should long pair_b
+    symbol = bar[0]
+    zscore = indicators
+
+    is_short_open = self._is_open(symbol, OrderDirection.SELL)
+
+    return not is_short_open and not self._is_any_open() and zscore > self.zscore_upper
+
+async def close_position(self, trade: Trade) -> None:
+    if self.trade is not None and self.other_trade is not None:
+        await self.broker.close_trade(self.trade, OrderType.MARKET)
+        await self.broker.close_trade(self.other_trade, OrderType.MARKET)
+        self.trade = None
+        self.other_trade = None
+```
+
+## Summary
+
+| Issue | Severity | Fix |
+|-------|----------|-----|
+| Not clearing trades after closing | 🔴 High | Set `self.trade = None` and `self.other_trade = None` after closing |
+| Double-close scenario | 🟡 Medium | The fix above also helps (trades will be `None` on second call) |
+| Opening opposite spread when one exists | 🔴 High | Add `_is_any_open()` check before opening new position |
+
+## User
+
+this is not going to work... I think that the problem is in @strategy_base. Its run_strategy method is implemented with one single symbol in mind. Forget about the current implementation of [@strategy_spread_pairs.py](file:///home/joan/projects/backtester-v2/strategies/strategy_spread_pairs.py) . How should I implement it? Should I reimplement the run_strategy method in [@strategy_spread_pairs.py](file:///home/joan/projects/backtester-v2/strategies/strategy_spread_pairs.py) ?
+
+## Assistant
+
+<thinking>
+The user is right. The `run_strategy` method in `strategy_base.py` is designed for a single symbol strategy, where:
+1. Each bar is processed independently
+2. `should_long` and `should_short` are called for each bar
+3. The `trade` parameter in `should_close_long` and `should_close_short` comes from iterating over `opened_trades`
+
+For a pairs trading strategy, this doesn't work well because:
+1. The spread is calculated from TWO bars (one from each symbol) at the same timestamp
+2. When opening a position, TWO trades are created simultaneously
+3. When closing, BOTH trades should be closed together
+4. The decision to open/close should be made once per timestamp (after both bars are received), not once per bar
+
+The current implementation has these issues:
+1. `_generate_indicators` raises an exception when it doesn't have both bars, which is handled in `run_strategy` by continuing to the next bar
+2. But then `should_long` and `should_short` are still called even when indicators aren't ready
+3. The iteration over `opened_trades` will see both trades and potentially call `close_position` twice
+
+I think the best approach is to override `run_strategy` in `StrategySpreadPairs` to handle the pairs logic properly.
+
+Let me think about what the new `run_strategy` should do:
+
+1. Iterate over bars from the engine
+2. When both bars for the same timestamp are received, calculate the spread/zscore
+3. Check if we should close any open positions (using the zscore)
+4. Check if we should open a new position (using the zscore)
+5. Handle the state properly (only one spread position at a time)
+
+Here's a proposed implementation:
+
+```python
+async def run_strategy(self) -> None:
+    async for bar in self.engine.get_stream():
+        symbol = bar[0]
+        current_price = float(bar[5])
+        await self.broker.exchange.set_current_price(symbol, current_price)
+        
+        try:
+            zscore = await self._generate_indicators(bar)
+        except Exception:
+            continue
+        
+        # Check if we should close the position
+        if self.trade is not None and self.other_trade is not None:
+            if self._should_close_position(zscore):
+                await self.close_position()
+        
+        # Check if we should open a position
+        if self.trade is None and self.other_trade is None:
+            if self._should_open_long(zscore):
+                await self.open_position(symbol, OrderDirection.BUY)
+            elif self._should_open_short(zscore):
+                await self.open_position(symbol, OrderDirection.SELL)
+```
+
+The strategy processes each bar, calculates the zscore from both symbols, then evaluates whether to close existing positions or open new ones based on the spread conditions. This ensures both trades are managed together as a single unit.
+</thinking>
+
+You're absolutely right. The `run_strategy` in `strategy_base.py` is designed for single-symbol strategies and doesn't fit the pairs trading model well. The main issues are:
+
+1. **Two bars needed for one decision**: The spread is calculated from both symbols at the same timestamp
+2. **Two trades opened/closed together**: The base class iterates over `opened_trades` individually
+3. **State management**: The base class doesn't understand that a "position" is actually two trades
+
+**Yes, I recommend overriding `run_strategy` in `StrategySpreadPairs`**. This gives you full control over the pairs logic.
+
+Here's a cleaner implementation:
+
+```python
+async def run_strategy(self) -> None:
+    async for bar in self.engine.get_stream():
+        symbol = bar[0]
+        current_price = float(bar[5])
+        await self.broker.exchange.set_current_price(symbol, current_price)
+
+        try:
+            zscore = await self._generate_indicators(bar)
+        except Exception:
+            # Waiting for the pair bar
+            continue
+
+        # Check if we should close the spread position
+        if self._is_position_open():
+            if self._should_close_spread(zscore):
+                await self._close_spread()
+
+        # Check if we should open a new spread position
+        if not self._is_position_open():
+            if zscore < -self.zscore_lower:
+                # Long spread: LONG pair_a, SHORT pair_b
+                await self._open_spread(OrderDirection.BUY)
+            elif zscore > self.zscore_upper:
+                # Short spread: SHORT pair_a, LONG pair_b
+                await self._open_spread(OrderDirection.SELL)
+
+def _is_position_open(self) -> bool:
+    return self.trade is not None and self.other_trade is not None
+
+def _should_close_spread(self, zscore: float) -> bool:
+    if self.trade is None:
+        return False
+    
+    # If we opened with BUY on pair_a (long spread)
+    if self.trade.direction == OrderDirection.BUY:
+        # Take profit: zscore returned to >= 0
+        if zscore >= 0:
+            return True
+        # Stop loss: zscore diverged further
+        if zscore <= -self.zscore_sl_lower:
+            return True
+    
+    # If we opened with SELL on pair_a (short spread)
+    if self.trade.direction == OrderDirection.SELL:
+        # Take profit: zscore returned to <= 0
+        if zscore <= 0:
+            return True
+        # Stop loss: zscore diverged further
+        if zscore >= self.zscore_sl_upper:
+            return True
+    
+    return False
+
+async def _open_spread(self, direction: OrderDirection) -> None:
+    """Open a spread position. direction is for pair_a."""
+    amount_base = await self.broker.get_size_position(
+        self.symbol_a, self.position_entry_pct
+    )
+
+    order_a = OrderCreate(
+        symbol=self.symbol_a,
+        type=OrderType.MARKET,
+        direction=direction,
+        amount_base=amount_base,
+        price=None,
+    )
+
+    other_direction = (
+        OrderDirection.SELL if direction == OrderDirection.BUY else OrderDirection.BUY
+    )
+
+    order_b = OrderCreate(
+        symbol=self.symbol_b,
+        type=OrderType.MARKET,
+        direction=other_direction,
+        amount_base=amount_base,
+        price=None,
+    )
+
+    self.trade = await self.broker.open_trade(order_a)
+    self.other_trade = await self.broker.open_trade(order_b)
+
+async def _close_spread(self) -> None:
+    """Close both legs of the spread position."""
+    if self.trade is not None:
+        await self.broker.close_trade(self.trade, OrderType.MARKET)
+    if self.other_trade is not None:
+        await self.broker.close_trade(self.other_trade, OrderType.MARKET)
+
+    self.trade = None
+    self.other_trade = None
+```
+
+## Benefits of this approach:
+
+| Aspect | Base Class | Override |
+|--------|------------|----------|
+| **Decision point** | Per bar (per symbol) | Per timestamp (both symbols) |
+| **Position concept** | Single trade | Two trades together |
+| **State management** | Via `opened_trades` iteration | Explicit `self.trade` / `self.other_trade` |
+| **Opening logic** | `should_long` / `should_short` per symbol | Single decision based on zscore |
+| **Closing logic** | `should_close_long` / `should_close_short` per trade | Single decision for both trades |
+
+You can then simplify or remove the abstract methods (`should_long`, `should_short`, `should_close_long`, `should_close_short`, `open_position`, `close_position`) since they're no longer used by your custom `run_strategy`.
+
+## User
+
+Your implementation is not correct. I cannot break the contract of the strategy base interface.
+
+I've implemented again. Now I keep track of trade_a and trade_b to assign correctly in trade_a the symbol_a and in trade_b the symbol_b. Review carefully the implementation [@strategy_spread_pairs.py](file:///home/joan/projects/backtester-v2/strategies/strategy_spread_pairs.py) . The assumption is that should_long, should_short, etc., refers to pair_a always
+
+## Assistant
+
+<thinking>
+The user has updated the implementation with:
+1. `self.trade_a` and `self.trade_b` to properly track trades for each symbol
+2. The assumption is that `should_long`, `should_short`, etc. refer to `pair_a` always
+
+Let me analyze the implementation carefully:
+
+### `should_long`:
+```python
+def should_long(self, bar: tuple, indicators: float) -> bool:
+    # Should long pair_a
+    # Should short pair_b
+    symbol = bar[0]
+    zscore = indicators
+
+    is_long_open = (
+        self.trade_a is not None
+        and self.trade_a.symbol == symbol
+        and self.trade_a.direction == OrderDirection.BUY
+    )
+
+    return not is_long_open and zscore < -self.zscore_lower
+```
+
+This checks if `trade_a` has a BUY direction and the symbol matches. But wait, `trade_a` should always be for `symbol_a`, so `self.trade_a.symbol == symbol` will only be true when `symbol == self.symbol_a`.
+
+The issue here is that when `bar` is for `symbol_b`, `is_long_open` will be `False` (since `self.trade_a.symbol` is `symbol_a`, not `symbol_b`), so `should_long` could return `True` even when a long spread position is already open!
+
+Let me trace through:
+
+1. When a long spread is open: `trade_a` is LONG on `symbol_a`, `trade_b` is SHORT on `symbol_b`
+2. When processing a bar for `symbol_a`:
+   - `is_long_open = (trade_a is not None and trade_a.symbol == symbol_a and trade_a.direction == BUY)` → True
+   - `should_long` returns `False` ✓
+3. When processing a bar for `symbol_b`:
+   - `is_long_open = (trade_a is not None and trade_a.symbol == symbol_b and trade_a.direction == BUY)` → False (because trade_a.symbol is symbol_a)
+   - `should_long` could return `True` ✗
+
+There's a bug! The check `self.trade_a.symbol == symbol` doesn't work for `symbol_b` bars. The same issue appears in `should_short`, `should_close_long`, and `should_close_short` methods.
+</thinking>
+
+Let me analyze the implementation carefully.
+
+The key issue I see is in the `is_long_open` and `is_short_open` checks. Let me trace through a scenario:
+
+### Scenario: Long spread position is open
+
+When a long spread is open:
+- `trade_a` = LONG on `symbol_a`
+- `trade_b` = SHORT on `symbol_b`
+
+Now let's see what happens when the `run_strategy` loop processes bars:
+
+**When processing a bar for `symbol_a`:**
+```python
+is_long_open = (
+    self.trade_a is not None
+    and self.trade_a.symbol == symbol  # symbol == symbol_a → True
+    and self.trade_a.direction == OrderDirection.BUY  # True
+)
+# is_long_open = True ✓
+# should_long returns False ✓
+```
+
+**When processing a bar for `symbol_b`:**
+```python
+is_long_open = (
+    self.trade_a is not None
+    and self.trade_a.symbol == symbol  # symbol == symbol_b, but trade_a.symbol == symbol_a → False!
+    and self.trade_a.direction == OrderDirection.BUY
+)
+# is_long_open = False ✗
+# should_long could return True if zscore condition is met!
+```
+
+## The Problem
+
+The check `self.trade_a.symbol == symbol` doesn't work for `symbol_b` bars. Since `trade_a` always holds the trade for `symbol_a`, when processing a `symbol_b` bar, the check fails and the strategy might try to open another position!
+
+## The Fix
+
+Remove the `symbol` check - you don't need it because `trade_a` is ALWAYS for `symbol_a`:
+
+```python
+def should_long(self, bar: tuple, indicators: float) -> bool:
+    # Should long pair_a
+    # Should short pair_b
+    zscore = indicators
+
+    is_long_open = (
+        self.trade_a is not None
+        and self.trade_a.direction == OrderDirection.BUY
+    )
+
+    return not is_long_open and zscore < -self.zscore_lower
+
+def should_short(self, bar: tuple, indicators: float) -> bool:
+    # Should short pair_a
+    # Should long pair_b
+    zscore = indicators
+
+    is_short_open = (
+        self.trade_a is not None
+        and self.trade_a.direction == OrderDirection.SELL
+    )
+
+    return not is_short_open and zscore > self.zscore_upper
+```
+
+Similarly for the close methods:
+
+```python
+def should_close_long(self, trade: Trade, bar: tuple, indicators: float) -> bool:
+    zscore = indicators
+
+    is_long_open = (
+        self.trade_a is not None
+        and self.trade_a.direction == OrderDirection.BUY
+    )
+
+    if is_long_open:
+        if zscore >= 0:
+            return True
+        if zscore <= -self.zscore_sl_lower:
+            return True
+
+    return False
+
+def should_close_short(self, trade: Trade, bar: tuple, indicators: float) -> bool:
+    zscore = indicators
+
+    is_short_open = (
+        self.trade_a is not None
+        and self.trade_a.direction == OrderDirection.SELL
+    )
+
+    if is_short_open:
+        if zscore <= 0:
+            return True
+        if zscore >= self.zscore_sl_upper:
+            return True
+
+    return False
+```
+
+## Additional Issue: Preventing opposite spread when one is open
+
+There's another problem. When a long spread is open:
+- `is_long_open` = True → `should_long` returns False ✓
+- But `is_short_open` = False (since trade_a.direction is BUY, not SELL)
+- So `should_short` could return True if zscore > zscore_upper!
+
+You need to check if **any** position is open, not just the specific direction:
+
+```python
+def should_long(self, bar: tuple, indicators: float) -> bool:
+    zscore = indicators
+
+    # Check if ANY position is open (not just long)
+    is_position_open = self.trade_a is not None
+
+    return not is_position_open and zscore < -self.zscore_lower
+
+def should_short(self, bar: tuple, indicators: float) -> bool:
+    zscore = indicators
+
+    # Check if ANY position is open (not just short)
+    is_position_open = self.trade_a is not None
+
+    return not is_position_open and zscore > self.zscore_upper
+```
+
+## Summary of Issues
+
+| Issue | Location | Problem |
+|-------|----------|---------|
+| Symbol check fails for `symbol_b` | `should_long`, `should_short`, `should_close_*` | `trade_a.symbol == symbol` is False for `symbol_b` bars |
+| Can open opposite spread | `should_long`, `should_short` | Only checks for specific direction, not any open position |
+
+## User
+
+I don't agree. should_long and should_short only returns true when pair_a indicates long or short. It discards pair_b because in open_position the strategy will open both positions. It does not nees to keep track of the pair_b. The seme for close positions
+
+## Assistant
+
+<thinking>
+Let me re-read the user's logic more carefully.
+
+The user says:
+1. `should_long` and `should_short` only return true when `pair_a` indicates long or short
+2. It discards `pair_b` because in `open_position` the strategy will open both positions
+3. It does not need to keep track of `pair_b`
+4. The same for close positions
+
+Let me trace through the logic again with this understanding:
+
+Looking at `run_strategy` in `strategy_base.py`:
+```python
+async def run_strategy(self) -> None:
+    async for bar in self.engine.get_stream():
+        symbol = bar[0]
+        ...
+        try:
+            indicators = await self._generate_indicators(bar)
+        except Exception as e:
+            continue
+
+        for trade in list(self.broker.opened_trades):
+            if trade.symbol == symbol:
+                if trade.direction == OrderDirection.BUY and self.should_close_long(trade, bar, indicators):
+                    await self.close_position(trade)
+                elif trade.direction == OrderDirection.SELL and self.should_close_short(trade, bar, indicators):
+                    await self.close_position(trade)
+
+        if self.should_long(bar, indicators):
+            await self.open_position(symbol, OrderDirection.BUY)
+
+        if self.should_short(bar, indicators):
+            await self.open_position(symbol, OrderDirection.SELL)
+```
+
+So the flow is:
+1. For each bar, try to generate indicators
+2. If indicators are generated (both bars received), check for closing and opening positions
+
+Now let me trace through with the user's implementation:
+
+**Opening a long spread:**
+1. When zscore < -zscore_lower and no position is open
+2. `should_long` will be called for BOTH bars (symbol_a and symbol_b)
+3. For `symbol_a` bar: `is_long_open = (trade_a is not None and trade_a.symbol == symbol_a and trade_a.direction == BUY)` → False (trade_a is None), so `should_long` returns True
+
+
+4. For `symbol_b` bar: `is_long_open = (trade_a is not None and trade_a.symbol == symbol_b and trade_a.direction == BUY)` → False (trade_a is None), so `should_long` returns True
+5. Both will trigger `open_position`, but... wait, that's a problem!
+
+Actually, let me re-read the flow. The `_generate_indicators` raises an exception when it doesn't have both bars. So:
+- First bar arrives → `_generate_indicators` raises exception → `continue` in `run_strategy`
+- Second bar arrives → `_generate_indicators` returns zscore → check `should_long`/`should_short`
+
+So `should_long` and `should_short` are only called ONCE per timestamp (when the second bar arrives). And the `symbol` in `bar` is whichever bar came second.
+
+So if `symbol_b` bar comes second:
+- `should_long` is called with `bar` for `symbol_b`
+- `is_long_open = (trade_a is not None and trade_a.symbol == symbol_b and trade_a.direction == BUY)` → False
+- `should_long` returns True
+- `open_position(symbol_b, BUY)` is called
+
+In `open_position`:
+```python
+if order.symbol == self.symbol_a:
+    self.trade_a = await self.broker.open_trade(order)
+    self.trade_b = await self.broker.open_trade(other_order)
+else:
+    self.trade_a = await self.broker.open_trade(other_order)
+    self.trade_b = await self.broker.open_trade(order)
+```
+
+Since `order.symbol == symbol_b` (not `symbol_a`), the else branch executes:
+```python
+self.trade_a = await self.broker.open_trade(other_order)  # other_order is for symbol_a with SELL direction
+self.trade_b = await self.broker.open_trade(order)  # order is for symbol_b with BUY direction
+```
+
+But this creates an inverted spread! `trade_a` ends up as SHORT on `symbol_a` and `trade_b` as LONG on `symbol_b`, which means the position is reversed from what was intended.
+
+When `symbol_a` arrives second, the correct spread forms: `trade_a` gets the BUY order for `symbol_a` while `trade_b` gets the SELL order for `symbol_b`. The issue only surfaces when `symbol_b` processes last—that's when the direction assignment breaks down. I need to verify the closing logic handles this correctly.
+
+For closing positions, `run_strategy` iterates through open trades and checks each symbol. If a trade exists on the current symbol, it evaluates whether to close it based on the zscore thresholds. The problem emerges in the timing: after closing both positions at the first trigger, subsequent iterations encounter trades that are already closed.
+
+Looking at the closing implementation, there's a critical issue. When `should_close_long` checks `is_long_open`, it verifies the trade exists and has a BUY direction. However, once both positions are closed in that first iteration, the next symbol's check still finds its trade in `opened_trades` but the underlying trade object has already been marked closed. The logic doesn't properly account for the fact that closing one side of the pair should immediately invalidate the other side's eligibility for closing.
+
+Beyond that, there's the symbol ordering problem I noticed earlier. When the second bar is for `symbol_b`, the `order` is created with `symbol_b`, but the code assumes `order.symbol` matches `self.symbol_a` to correctly route the trades. If the symbols are reversed, `trade_a` and `trade_b` get swapped, causing the close checks to evaluate the wrong trade's properties.
+
+Looking at the specific case: when `symbol_b` arrives second with `order_direction = BUY`, the code enters the else branch. This assigns `trade_a` to `symbol_a` with a SELL order and `trade_b` to `symbol_b` with a BUY order—exactly backwards from what's intended. The semantics get reversed because `trade_a` should hold the long position for `symbol_a`, not a short.
+
+When `should_long` triggers again, the close logic checks `trade_a.direction == BUY`, but `trade_a` now contains a SELL instead. This causes the strategy to incorrectly evaluate whether a long position is actually open, breaking the intended behavior.
+
+For `should_short` the issue compounds—it returns true whenever `trade_a` is null and zscore exceeds the threshold. But after opening a spread, `trade_a` holds a SELL position, so the `is_short_open` check (`trade_a.direction == SELL`) correctly identifies the position exists, preventing another short from triggering.
+
+When a short spread is open and zscore drops below the lower threshold, `should_long` evaluates `is_short_open` as false since `trade_a.direction` is SELL, not BUY. This means `should_long` returns true and attempts to open a long spread while the short is still active—a clear conflict. The same problem occurs in reverse: with a long spread active, `should_short` will trigger when zscore rises above threshold, creating an opposing position.
+
+The core issue is that both `should_long` and `should_short` can fire simultaneously when a position exists, because each only checks for its own direction type. The user's intent is that these methods should exclusively reference `pair_a`'s state, but the current implementation doesn't prevent both from being true at once.
+
+When a long spread is active (`trade_a` holds a BUY), `should_short` incorrectly returns true if the zscore condition is met, since `is_short_open` is false. This allows opening a short spread while a long spread already exists—a conflict. The same issue occurs in reverse: when a short spread is active, `should_long` can still fire.
+
+The solution is simpler than I initially thought. Since the `should_*` methods only need to check `pair_a`'s state, I should verify whether any position exists at all rather than checking for a specific direction. If `trade_a` is not None, a position is open and shouldn't be duplicated.
+</thinking>
+
+You're right, let me re-read the logic more carefully.
+
+The key insight is that `_generate_indicators` raises an exception for the first bar and only returns zscore for the second bar. So `should_long` and `should_short` are only called once per timestamp (when the second bar arrives), with whichever symbol came second.
+
+However, I still see a problem. Let me trace through:
+
+## Problem 1: Opposite spread can open when one exists
+
+When a **long spread** is open (`trade_a` = BUY on `symbol_a`):
+
+| Method | Check | Result |
+|--------|-------|--------|
+| `should_long` | `trade_a.direction == BUY` | True → returns **False** ✓ |
+| `should_short` | `trade_a.direction == SELL` | False → returns **True** if zscore > threshold ✗ |
+
+When a **short spread** is open (`trade_a` = SELL on `symbol_a`):
+
+| Method | Check | Result |
+|--------|-------|--------|
+| `should_short` | `trade_a.direction == SELL` | True → returns **False** ✓ |
+| `should_long` | `trade_a.direction == BUY` | False → returns **True** if zscore < threshold ✗ |
+
+Both `should_long` and `should_short` could return `True` when a position is already open in the opposite direction!
+
+## Problem 2: `trade_a.symbol` check is unnecessary
+
+Since `trade_a` is ALWAYS for `symbol_a`, the check `self.trade_a.symbol == symbol` will fail when `symbol` (from the bar) is `symbol_b`. This causes:
+
+- When a long spread is open and bar is for `symbol_b`: `is_long_open = False` (wrong!)
+- Both `should_long` and `should_short` could return `True`
+
+## The Fix
+
+Since `trade_a` always tracks `symbol_a`, just check if `trade_a` exists:
+
+```python
+def should_long(self, bar: tuple, indicators: float) -> bool:
+    zscore = indicators
+    is_position_open = self.trade_a is not None
+    return not is_position_open and zscore < -self.zscore_lower
+
+def should_short(self, bar: tuple, indicators: float) -> bool:
+    zscore = indicators
+    is_position_open = self.trade_a is not None
+    return not is_position_open and zscore > self.zscore_upper
+```
+
+For close methods, the current direction check is correct since you need to know WHICH type of spread is open to determine the close conditions.
+
+## User
+
+I struggle to understand the logic... I think I'm going to fresh start this strategy
+
+## Assistant
+
+<thinking>
+The user wants to start fresh with the strategy implementation. This is a good decision given the complexity of the pairs trading logic and the constraints of the base class interface.
+
+Let me think about what the user needs:
+
+1. A pairs trading strategy that works with the `StrategyBase` interface
+2. The spread is calculated from two symbols (symbol_a and symbol_b)
+3. The zscore determines when to open/close positions
+4. When opening a position, two trades are created (one for each symbol, opposite directions)
+5. When closing a position, both trades should be closed together
+
+The key challenge is that the `StrategyBase` interface is designed for single-symbol strategies:
+- `should_long(bar, indicators)` - called per bar
+- `should_short(bar, indicators)` - called per bar
+- `should_close_long(trade, bar, indicators)` - called per trade in opened_trades
+- `should_close_short(trade, bar, indicators)` - called per trade in opened_trades
+- `open_position(symbol, direction)` - opens a position
+- `close_position(trade)` - closes a position
+
+For a pairs strategy:
+- The decision to open should be made once per timestamp (when both bars are received)
+- The decision to close should close both trades together
+- The state should track whether a spread position is open (either long or short)
+
+Let me think about a cleaner implementation:
+
+1. State: Track whether a spread position is open and what type (long or short)
+   - `is_long_spread_open`: True when we have LONG on symbol_a and SHORT on symbol_b
+   - `is_short_spread_open`: True when we have SHORT on symbol_a and LONG on symbol_b
+   - Or simpler: `spread_direction`: None, "long", or "short"
+
+2. `should_long`: Should return True when:
+   - No position is open
+   - zscore < -zscore_lower
+
+3. `should_short`: Should return True when:
+   - No position is open
+   - zscore > zscore_upper
+
+4. `should_close_long`: Should return True when:
+   - A long spread is open
+   - zscore >= 0 (take profit) or zscore <= -zscore_sl_lower (stop loss)
+
+5. `should_close_short`: Should return True when:
+   - A short spread is open
+   - zscore <= 0 (take profit) or zscore >= zscore_sl_upper (stop loss)
+
+6. `open_position`: Create two trades with opposite directions for the two symbols
+
+7. `close_position`: Close both trades simultaneously
+
+The core insight is that the base interface's per-bar and per-trade methods need to work together to manage a paired position as a single logical unit. When opening, both symbols get opposite trades; when closing, both trades must be terminated together based on zscore thresholds.
+
+Since `run_strategy` processes bars sequentially—first collecting both bars to calculate zscore, then checking should_open and should_close—I need to ensure the spread direction state is set immediately when opening a position, so the close checks can reference it correctly. The interface must track whether we're in a long or short spread, then use that state to determine the appropriate closing conditions. I'm seeing that the core tension is between the single-trade interface and the paired nature of the strategy. The `should_close_long` method receives individual trade objects, but the logic should actually be evaluating whether the entire spread position should exit, not just one leg.
+
+For opening positions, the checks work cleanly—we only enter when no position exists. The complexity comes on the exit side, where we need to ensure we're not duplicating close logic across both legs of the spread. The `is_long_spread_open` state variable bridges this gap by letting us check the overall position status rather than relying on individual trade state. For closing, the `run_strategy` method iterates through all open trades and checks each one against the close conditions. When iterating over `opened_trades`, each trade object gets passed to `should_close_long` or `should_close_short` along with the current bar and indicators. The logic then determines whether that specific trade should be exited based on the strategy rules.
+
+If the spread position closes at that timestamp, both `trade_a` and `trade_b` get removed from the active trades list. This means on the next iteration, the conditions that triggered the close would already be satisfied, so the close wouldn't execute again. However, there's a potential issue if the close logic doesn't properly account for which leg of the spread is being evaluated—closing one leg without the other could leave an incomplete position.
+
+Looking more carefully at the implementation, the state tracking relies on `trade_a` and `trade_b` remaining synchronized. When `close_position` executes, it sets both references to None, but the iteration over `opened_trades` could still process a trade that's already been closed if the timing isn't right.
+
+Actually, examining the flow: after closing `trade_a`, the subsequent check for `trade_b` finds it's already None, preventing a double-close. The broker's `close_trade` method likely handles the cleanup of `opened_trades` automatically, which resolves the main concern about tracking state consistency.
+
+But there's a deeper problem with how `_generate_indicators` calculates and returns the zscore. Since both bars arrive at the same timestamp, the zscore should only be computed once and then reused across both the `should_open` and `should_close` checks. The current implementation might be recalculating it independently for each check, which could lead to inconsistent values or missed signals if the calculation happens at the wrong time.
+
+Looking at `should_open` specifically—it checks both `should_long` and `should_short` without any mutual exclusion logic. If both conditions somehow evaluate to true simultaneously, the strategy would attempt to open conflicting positions on the same bar, which breaks the intended behavior.
+
+The `open_position` function handles this by determining the "other" symbol and its opposite direction, then creating orders for both the primary and secondary legs of the trade. When `order.symbol` matches `self.symbol_a`, it assigns the primary trade to `trade_a` and the secondary to `trade_b`; otherwise it swaps the assignments.
+
+This creates an issue: depending on which symbol triggers `should_long`, the trade assignments get reversed. A long spread where `symbol_a` is bought and `symbol_b` is sold will have `trade_a` marked as BUY, but if `symbol_b` triggers instead, `trade_a` ends up as SELL. The `should_close_long` check then validates different directions depending on the trigger order, breaking the intended semantics.
+
+The solution is to explicitly open positions for each symbol based on the spread direction rather than deriving the "other" symbol dynamically. For a long spread, `symbol_a` gets a BUY and `symbol_b` gets a SELL; for a short spread, the directions reverse. This ensures `trade_a` always reflects the correct direction regardless of which signal fires first.
+
+The core issue is that `should_long` and `should_short` are direction indicators for the spread itself, not tied to individual symbols. The base class interface conflates these concepts, so I need to clarify what each method should do and how they map to the underlying trades.
+</thinking>
+
+That's a good idea. The pairs trading logic with the base class interface is tricky. Let me help you think through a cleaner implementation.
+
+Let me first re-read the base class interface to understand the constraints:
+
+**Tool Call: Read file `strategies/strategy_base.py`**
+Status: Completed
+
+```strategies/strategy_base.py
+from abc import ABC, abstractmethod
+from typing import Any
+
+import pandas as pd
+
+from broker import BrokerBase
+from engine import EngineBase
+from models import OrderDirection, Trade
+
+
+class StrategyBase(ABC):
+    def __init__(self, broker: BrokerBase, engine: EngineBase) -> None:
+        self.broker = broker
+        self.engine = engine
+
+    @classmethod
+    @abstractmethod
+    def init_strategy(
+        cls,
+        params: dict[str, Any],
+        data: dict[str, pd.DataFrame],
+        cash: float,
+        commision_pct: float,
+    ) -> StrategyBase: ...
+
+    @classmethod
+    @abstractmethod
+    def optimize(
+        cls, data: dict[str, pd.DataFrame], cash: float, commision_pct: float
+    ) -> dict[str, Any]: ...
+
+    @abstractmethod
+    async def _generate_indicators(self, bar: tuple) -> Any: ...
+
+    @abstractmethod
+    def should_long(self, bar: tuple, indicators: Any) -> bool: ...
+
+    @abstractmethod
+    def should_short(self, bar: tuple, indicators: Any) -> bool: ...
+
+    @abstractmethod
+    def should_close_long(self, trade: Trade, bar: tuple, indicators: Any) -> bool: ...
+
+    @abstractmethod
+    def should_close_short(self, trade: Trade, bar: tuple, indicators: Any) -> bool: ...
+
+    @abstractmethod
+    async def open_position(
+        self, symbol: str, order_direction: OrderDirection
+    ) -> None: ...
+
+    @abstractmethod
+    async def close_position(self, trade: Trade) -> None: ...
+
+    @abstractmethod
+    def stop_strategy(self) -> None: ...
+
+    async def run_strategy(self) -> None:
+
+        async for bar in self.engine.get_stream():
+            symbol = bar[0]
+            try:
+                current_price = float(bar[5])
+                await self.broker.exchange.set_current_price(symbol, current_price)
+            except Exception as e:
+                print(f"Error al establecer el precio en el exchange: {e}")
+                continue
+
+            try:
+                indicators = await self._generate_indicators(bar)
+            except Exception as e:
+                print(f"Error al generar indicadores: {e}")
+                continue
+
+            for trade in list(self.broker.opened_trades):
+                if trade.symbol == symbol:
+                    if trade.direction == OrderDirection.BUY and self.should_close_long(
+                        trade, bar, indicators
+                    ):
+                        print(f"[{symbol}] Cerrando posición LONG")
+                        await self.close_position(trade)
+                    elif (
+                        trade.direction == OrderDirection.SELL
+                        and self.should_close_short(trade, bar, indicators)
+                    ):
+                        print(f"[{symbol}] Cerrando posición SHORT")
+                        await self.close_position(trade)
+
+            if self.should_long(bar, indicators):
+                print(f"[{symbol}] Abriendo posición LONG")
+                await self.open_position(symbol, OrderDirection.BUY)
+
+            if self.should_short(bar, indicators):
+                print(f"[{symbol}] Abriendo posición SHORT")
+                await self.open_position(symbol, OrderDirection.SELL)
+
+```
+
+
+## Assistant
+
+<thinking>
+Now I understand the base class interface better. Let me think about a clean implementation for a pairs trading strategy.
+
+Key observations:
+1. `run_strategy` iterates over bars from `engine.get_stream()`
+2. For each bar, it sets the current price, generates indicators, checks for closing, then checks for opening
+3. `_generate_indicators` raises an exception when it doesn't have both bars (handled by continue)
+4. So `should_long`, `should_short`, `should_close_long`, `should_close_short` are only called when indicators are ready
+
+The key insight is that for a pairs strategy:
+- `should_long` means: should open a LONG spread (BUY on symbol_a, SELL on symbol_b)
+- `should_short` means: should open a SHORT spread (SELL on symbol_a, BUY on symbol_b)
+- The `symbol` and `order_direction` parameters to `open_position` are ignored - we always open both legs of the spread
+
+For closing:
+- `should_close_long` means: should close a LONG spread
+- `should_close_short` means: should close a SHORT spread
+- The `trade` parameter is ignored - we close both legs of the spread
+
+State management:
+- Track whether a LONG spread is open or a SHORT spread is open
+- Or track both `trade_a` and `trade_b`
+
+Let me think about a clean implementation:
+
+```python
+class StrategySpreadPairs(StrategyBase):
+    def __init__(self, ...):
+        ...
+        self.pending_bars: dict[int, float] = {}
+        self.spreads: deque[float] = deque(maxlen=rolling_window)
+        
+        # Track spread position
+        self.is_long_spread: bool = False
+        self.is_short_spread: bool = False
+        self.trade_a: Trade | None = None
+        self.trade_b: Trade | None = None
+    
+    def should_long(self, bar: tuple, indicators: float) -> bool:
+        """
+        Returns True when should open a LONG spread:
+        - No position open
+        - zscore < -zscore_lower
+        """
+        zscore = indicators
+        no_position = not self.is_long_spread and not self.is_short_spread
+        return no_position and zscore < -self.zscore_lower
+    
+    def should_short(self, bar: tuple, indicators: float) -> bool:
+        """
+        Returns True when should open a SHORT spread:
+        - No position open
+        - zscore > zscore_upper
+        """
+        zscore = indicators
+        no_position = not self.is_long_spread and not self.is_short_spread
+        return no_position and zscore > self.zscore_upper
+    
+    def should_close_long(self, trade: Trade, bar: tuple, indicators: float) -> bool:
+        """
+        Returns True when should close a LONG spread:
+        - LONG spread is open
+        - zscore >= 0 (take profit) or zscore <= -zscore_sl_lower (stop loss)
+        """
+        if not self.is_long_spread:
+            return False
+        
+        zscore = indicators
+        if zscore >= 0:  # take profit
+            return True
+        if zscore <= -self.zscore_sl_lower:  # stop loss
+            return True
+        return False
+    
+    def should_close_short(self, trade: Trade, bar: tuple, indicators: float) -> bool:
+        """
+        Returns True when should close a SHORT spread:
+        - SHORT spread is open
+        - zscore <= 0 (take profit) or zscore >= zscore_sl_upper (stop loss)
+        """
+        if not self.is_short_spread:
+            return False
+        
+        zscore = indicators
+        if zscore <= 0:  # take profit
+            return True
+        if zscore >= self.zscore_sl_upper:  # stop loss
+            return True
+        return False
+    
+    async def open_position(self, symbol: str, order_direction: OrderDirection) -> None:
+        """
+        Opens a spread position. The symbol and order_direction parameters are ignored
+        because we always open both legs of the spread.
+        """
+        # Determine spread direction from which method called us
+        if order_direction == OrderDirection.BUY:
+            # should_long called us - open LONG spread
+            direction_a = OrderDirection.BUY
+            direction_b = OrderDirection.SELL
+            self.is_long_spread = True
+        else:
+            # should_short called us - open SHORT spread
+            direction_a = OrderDirection.SELL
+            direction_b = OrderDirection.BUY
+            self.is_short_spread = True
+        
+        # Get position size based on symbol_a
+        amount_base = await self.broker.get_size_position(
+            self.symbol_a, self.position_entry_pct
+        )
+        
+        # Open trade for symbol_a
+        order_a = OrderCreate(
+            symbol=self.symbol_a,
+            type=OrderType.MARKET,
+            direction=direction_a,
+            amount_base=amount_base,
+            price=None,
+        )
+        self.trade_a = await self.broker.open_trade(order_a)
+        
+        # Open trade for symbol_b
+        order_b = OrderCreate(
+            symbol=self.symbol_b,
+            type=OrderType.MARKET,
+            direction=direction_b,
+            amount_base=amount_base,
+            price=None,
+        )
+        self.trade_b = await self.broker.open_trade(order_b)
+    
+    async def close_position(self, trade: Trade) -> None:
+        """
+        Closes the spread position. The trade parameter is ignored
+        because we always close both legs of the spread.
+        """
+        if self.trade_a is not None:
+            await self.broker.close_trade(self.trade_a, OrderType.MARKET)
+            self.trade_a = None
+        
+        if self.trade_b is not None:
+            await self.broker.close_trade(self.trade_b, OrderType.MARKET)
+            self.trade_b = None
+        
+        # Reset spread state
+        self.is_long_spread = False
+        self.is_short_spread = False
+```
+
+Wait, there's still an issue. In `run_strategy`, the `for trade in list(self.broker.opened_trades)` loop will iterate over BOTH trades (trade_a and trade_b). So `close_position` could be called twice!
+
+Let me trace through:
+1. Both trade_a and trade_b are in `self.broker.opened_trades`
+2. For bar for symbol_a:
+   - `trade` = trade_a (matches symbol_a)
+   - `should_close_long` returns True (if conditions met)
+   - `close_position` is called, closes both trades, sets trade_a = None, trade_b = None
+   - Continue iteration, `trade` = trade_b (matches symbol_a? No, trade_b is for symbol_b)
+   - So the second trade is not processed for symbol_a bar
+3. For bar for symbol_b:
+   - `trade` = trade_a (doesn't match symbol_b, skip)
+   - `trade` = trade_b (matches symbol_b)
+   - But trade_b is None now, so... actually, the trade objects in `opened_trades` are the actual Trade objects, not the references in the strategy.
+
+Hmm, I need to understand what happens after `close_trade` is called. Does the broker remove the trade from `opened_trades`? Let me check if there's a broker implementation.
+
+Actually, looking at the `run_strategy` code:
+```python
+for trade in list(self.broker.opened_trades):
+    if trade.symbol == symbol:
+```
+
+The `list()` creates a copy, so even if the broker removes trades during iteration, we're iterating over a snapshot.
+
+After `close_position` is called:
+- `self.trade_a = None` and `self.trade_b = None`
+- `self.is_long_spread = False` and `self.is_short_spread = False`
+- The broker should have removed the trades from `opened_trades`
+
+On the next iteration of the for loop:
+- The `trade` object is still from the snapshot
+- But `should_close_long` checks `self.is_long_spread` which is now False
+- So it returns False
+
+Wait, but `close_position` was already called in the previous iteration. So the next trade in the loop would still try to close? No, because the check `if trade.symbol == symbol` would not match for the other symbol.
+
+Let me trace more carefully:
+
+1. Iteration starts with `opened_trades = [trade_a (symbol_a, BUY), trade_b (symbol_b, SELL)]`
+2. Bar for symbol_a arrives
+3. `for trade in [trade_a, trade_b]`:
+   - `trade = trade_a`, `trade.symbol == symbol_a` → True
+   - `trade.direction == OrderDirection.BUY` → True
+   - `should_close_long(trade, ...)` → True (if conditions met)
+   - `close_position(trade)` → closes both trades, sets flags
+   - Continue iteration
+   - `trade = trade_b`, `trade.symbol == symbol_b` → but `symbol == symbol_a`, so False
+   - Skip
+4. Next bar for symbol_b:
+   - `opened_trades` should be empty now (broker removed closed trades)
+   - No iteration
+
+So it seems like the implementation should work! The key is that:
+1. `trade.symbol == symbol` check filters trades to only those matching the current bar's symbol
+2. Only one of the two trades will match the current bar's symbol
+3. When we close, we close both trades
+
+Let me also check the `should_long` and `should_short` logic after closing:
+
+After closing:
+- `is_long_spread = False`, `is_short_spread = False`
+- `no_position = True`
+- So `should_long` and `should_short` can return True again
+
+This looks correct!
+
+One more thing to check: what if `should_long` and `should_short` both return True? (This shouldn't happen if zscore conditions are correct, but let's verify)
+
+If zscore < -zscore_lower:
+- `should_long`: `no_position and True` → True
+- `should_short`: `no_position and False` → False (because zscore < threshold, not >)
+
+If zscore > zscore_upper:
+- `should_long`: `no_position and False` → False
+- `should_short`: `no_position and True` → True
+
+So they are mutually exclusive based on zscore conditions. Good!
+
+What if zscore is between -zscore_lower and zscore_upper (the "do nothing" zone)?
+- `should_long`: `no_position and False` → False
+- `should_short`: `no_position and False` → False
+
+Good!
+
+I think this implementation is correct. Let me write it up for the user.
+</thinking>
+
+Good call. Let me help you design a cleaner implementation.
+
+Here's my suggestion for a fresh start. The key insight is:
+
+1. **`should_long`** = should open a LONG spread (BUY symbol_a, SELL symbol_b)
+2. **`should_short`** = should open a SHORT spread (SELL symbol_a, BUY symbol_b)
+3. The `symbol` and `order_direction` parameters in `open_position` are **ignored** — we always open both legs deterministically
+4. The `trade` parameter in `close_position` is **ignored** — we always close both legs together
+
+```python
+class StrategySpreadPairs(StrategyBase):
+    def __init__(
+        self,
+        broker: BrokerBase,
+        engine: EngineBase,
+        zscore_lower: float,
+        zscore_upper: float,
+        zscore_sl_lower: float,
+        zscore_sl_upper: float,
+        rolling_window: int,
+        symbol_a: str,
+        symbol_b: str,
+    ) -> None:
+        super().__init__(broker, engine)
+        
+        self.zscore_lower = zscore_lower
+        self.zscore_upper = zscore_upper
+        self.zscore_sl_lower = zscore_sl_lower
+        self.zscore_sl_upper = zscore_sl_upper
+        self.rolling_window = rolling_window
+        self.symbol_a = symbol_a
+        self.symbol_b = symbol_b
+        self.position_entry_pct = 0.245
+
+        self.pending_bars: dict[int, float] = {}
+        self.spreads: deque[float] = deque(maxlen=rolling_window)
+        
+        # Spread position state
+        self.is_long_spread: bool = False
+        self.is_short_spread: bool = False
+        self.trade_a: Trade | None = None
+        self.trade_b: Trade | None = None
+
+    def _no_position_open(self) -> bool:
+        """Check if no spread position is currently open."""
+        return not self.is_long_spread and not self.is_short_spread
+
+    def should_long(self, bar: tuple, indicators: float) -> bool:
+        """Should open LONG spread (BUY symbol_a, SELL symbol_b)."""
+        zscore = indicators
+        return self._no_position_open() and zscore < -self.zscore_lower
+
+    def should_short(self, bar: tuple, indicators: float) -> bool:
+        """Should open SHORT spread (SELL symbol_a, BUY symbol_b)."""
+        zscore = indicators
+        return self._no_position_open() and zscore > self.zscore_upper
+
+    def should_close_long(self, trade: Trade, bar: tuple, indicators: float) -> bool:
+        """Should close LONG spread."""
+        if not self.is_long_spread:
+            return False
+        
+        zscore = indicators
+        # Take profit: spread returned to mean
+        if zscore >= 0:
+            return True
+        # Stop loss: spread diverged further
+        if zscore <= -self.zscore_sl_lower:
+            return True
+        return False
+
+    def should_close_short(self, trade: Trade, bar: tuple, indicators: float) -> bool:
+        """Should close SHORT spread."""
+        if not self.is_short_spread:
+            return False
+        
+        zscore = indicators
+        # Take profit: spread returned to mean
+        if zscore <= 0:
+            return True
+        # Stop loss: spread diverged further
+        if zscore >= self.zscore_sl_upper:
+            return True
+        return False
+
+    async def open_position(self, symbol: str, order_direction: OrderDirection) -> None:
+        """
+        Opens a spread position.
+        - If order_direction == BUY: open LONG spread (BUY symbol_a, SELL symbol_b)
+        - If order_direction == SELL: open SHORT spread (SELL symbol_a, BUY symbol_b)
+        The `symbol` parameter is ignored.
+        """
+        amount_base = await self.broker.get_size_position(
+            self.symbol_a, self.position_entry_pct
+        )
+
+        if order_direction == OrderDirection.BUY:
+            direction_a = OrderDirection.BUY
+            direction_b = OrderDirection.SELL
+            self.is_long_spread = True
+        else:
+            direction_a = OrderDirection.SELL
+            direction_b = OrderDirection.BUY
+            self.is_short_spread = True
+
+        order_a = OrderCreate(
+            symbol=self.symbol_a,
+            type=OrderType.MARKET,
+            direction=direction_a,
+            amount_base=amount_base,
+            price=None,
+        )
+        self.trade_a = await self.broker.open_trade(order_a)
+
+        order_b = OrderCreate(
+            symbol=self.symbol_b,
+            type=OrderType.MARKET,
+            direction=direction_b,
+            amount_base=amount_base,
+            price=None,
+        )
+        self.trade_b = await self.broker.open_trade(order_b)
+
+    async def close_position(self, trade: Trade) -> None:
+        """Closes both legs of the spread position. The `trade` parameter is ignored."""
+        if self.trade_a is not None:
+            await self.broker.close_trade(self.trade_a, OrderType.MARKET)
+            self.trade_a = None
+
+        if self.trade_b is not None:
+            await self.broker.close_trade(self.trade_b, OrderType.MARKET)
+            self.trade_b = None
+
+        self.is_long_spread = False
+        self.is_short_spread = False
+```
+
+## Key Points
+
+| Aspect | How it works |
+|--------|--------------|
+| **Position state** | `is_long_spread` / `is_short_spread` flags track which type of spread is open |
+| **`should_long`/`should_short`** | Only return True when NO position is open + zscore condition met |
+| **`open_position`** | Ignores `symbol`, always opens both legs based on `order_direction` |
+| **`should_close_*`** | Check `is_long_spread`/`is_short_spread`, ignore `trade` parameter |
+| **`close_position`** | Ignores `trade` parameter, closes both `trade_a` and `trade_b` |
+
+## Why this works with `run_strategy`
+
+1. When closing: The loop `for trade in opened_trades` matches only ONE trade per bar (since each trade has a different symbol). When `close_position` is called, it closes BOTH trades and resets flags. The subsequent `should_close_*` check returns False because flags are cleared.
+
+2. When opening: Both `should_long` and `should_short` check `_no_position_open()`, so only one can fire at a time.
+
+3. The zscore conditions for `should_long` and `should_short` are mutually exclusive (zscore can't be both < -lower AND > upper).
+

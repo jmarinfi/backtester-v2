@@ -16,8 +16,18 @@ class StrategyBase(ABC):
     @classmethod
     @abstractmethod
     def init_strategy(
-        cls, params: dict[str, Any], data: pd.DataFrame
+        cls,
+        params: dict[str, Any],
+        data: dict[str, pd.DataFrame],
+        cash: float,
+        commision_pct: float,
     ) -> StrategyBase: ...
+
+    @classmethod
+    @abstractmethod
+    def optimize(
+        cls, data: dict[str, pd.DataFrame], cash: float, commision_pct: float
+    ) -> dict[str, Any]: ...
 
     @abstractmethod
     async def _generate_indicators(self, bar: tuple) -> Any: ...
@@ -35,12 +45,12 @@ class StrategyBase(ABC):
     def should_close_short(self, trade: Trade, bar: tuple, indicators: Any) -> bool: ...
 
     @abstractmethod
-    async def close_position(self, trade: Trade) -> None: ...
-
-    @abstractmethod
     async def open_position(
         self, symbol: str, order_direction: OrderDirection
     ) -> None: ...
+
+    @abstractmethod
+    async def close_position(self, trade: Trade) -> None: ...
 
     @abstractmethod
     def stop_strategy(self) -> None: ...
@@ -83,7 +93,3 @@ class StrategyBase(ABC):
             if self.should_short(bar, indicators):
                 print(f"[{symbol}] Abriendo posición SHORT")
                 await self.open_position(symbol, OrderDirection.SELL)
-
-    @classmethod
-    @abstractmethod
-    def optimize(cls, data: pd.DataFrame) -> dict[str, Any]: ...
